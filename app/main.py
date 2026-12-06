@@ -26,6 +26,8 @@ from .models import (
     VerifyRequest,
     VerifyResponse,
 )
+from .quote_router import router as quote_router
+from .quote_service import QuoteService
 from .seed import CERTIFICATES, PRINTS
 from .store import Store
 
@@ -44,15 +46,30 @@ def create_app(
     if clock is None:
         clock = DemoClock() if demo_clock else SystemClock()
     app = FastAPI(
-        title="版画收藏证换证服务",
+        title="版画服务：收藏证换证与合购报价",
         description=(
-            "展位在断网前按画号批量下载带签名的验号清单，凭清单、画号与证号离线核验收藏证。\n\n"
-            "换证流程：下载清单 → 挂失旧证 → 领取新证。\n"
+            "本服务包含两条业务线，状态全部存于 SQLite，Docker Compose 一键启动，"
+            "接口文档在 `/docs`。\n\n"
+            "**收藏证换证**：展位在断网前按画号批量下载带签名的验号清单，"
+            "凭清单、画号与证号离线核验收藏证。流程：下载清单 → 挂失旧证 → 领取新证。"
             "挂失后若有清单仍认旧证（清单尚未到期且条目含旧证号），暂不发新证，"
-            "返回这些清单的最晚到期时间；等待时间同时计入导出时仍有效的清单。\n"
-            "所有状态存于 SQLite，进程重启后不变。"
+            "返回这些清单的最晚到期时间；等待时间同时计入导出时仍有效的清单。\n\n"
+            "**合购报价**：几位作者合售一组版画，收银等各作者认可分到的金额后再收款。"
+            "按在册画号建报价单，填写各幅标价、保底价与买家总价（整数分）；"
+            "折让按标价比例分摊，触底后剩余折让在仍可降价的画间按标价重分，"
+            "整分取整按小数部分最大者优先、同分按画号升序。改价时锁住已确认金额，"
+            "其余同规则重算；作者凭报价单号+画号+所见金额确认，金额已变即退回；"
+            "全数确认后开收款单，凭单号可查开单时的逐幅金额快照。"
         ),
-        version="1.0.0",
+        version="1.1.0",
+        openapi_tags=[
+            {"name": "画作", "description": "预置在册版画与收藏证"},
+            {"name": "清单", "description": "带 Ed25519 签名的离线验号清单"},
+            {"name": "挂失与换证", "description": "挂失、等待时间与领取新证"},
+            {"name": "合购报价", "description": "整分比例分摊、触底重分、改价锁确认与收款单"},
+            {"name": "运维", "description": "健康检查与签名公钥"},
+            {"name": "演示辅助", "description": "演示时钟跳转（默认仅 Compose 开启）"},
+        ],
     )
     store = Store(db_path or DEFAULT_DB)
     env_private = private_key_hex or os.environ.get("MANIFEST_PRIVATE_KEY", "").strip()
@@ -70,14 +87,17 @@ def create_app(
         PRINTS, CERTIFICATES, clock.now_epoch(), env_private, env_public
     )
     service = ExchangeService(store, clock, private_key_hex, public_key_hex)
+    quote_service = QuoteService(store, clock)
     app.state.store = store
     app.state.service = service
+    app.state.quote_service = quote_service
     app.state.clock = clock
     app.state.public_key = public_key_hex
     # 演示时钟只在显式开启时可用；生产环境为 None，管理接口返回 404。
     app.state.demo_clock = clock if demo_clock and isinstance(clock, DemoClock) else None
     install_error_handlers(app)
     app.include_router(admin_router)
+    app.include_router(quote_router)
 
     def svc(request: Request) -> ExchangeService:
         return request.app.state.service

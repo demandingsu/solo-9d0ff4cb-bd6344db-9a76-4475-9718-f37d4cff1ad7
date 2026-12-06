@@ -52,6 +52,45 @@ CREATE TABLE IF NOT EXISTS manifests (
     items_json    TEXT NOT NULL,
     manifest_json TEXT NOT NULL
 );
+
+-- 合购报价单：一张单对应一组在册画与一个买家愿付总价（金额均为整数分）。
+CREATE TABLE IF NOT EXISTS quotes (
+    quote_no      TEXT PRIMARY KEY,
+    total_amount  INTEGER NOT NULL CHECK (total_amount >= 0),
+    list_total    INTEGER NOT NULL CHECK (list_total >= 0),
+    reserve_total INTEGER NOT NULL CHECK (reserve_total >= 0),
+    status        TEXT NOT NULL CHECK (status IN ('open', 'receipted')),
+    created_at    REAL NOT NULL,
+    updated_at    REAL NOT NULL
+);
+
+-- 报价单逐幅行：当前生效的标价/保底价/分摊金额/折让与作者确认状态。
+CREATE TABLE IF NOT EXISTS quote_items (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    quote_no         TEXT NOT NULL REFERENCES quotes(quote_no) ON DELETE CASCADE,
+    print_no         TEXT NOT NULL REFERENCES prints(print_no),
+    list_price       INTEGER NOT NULL CHECK (list_price >= 0),
+    reserve_price    INTEGER NOT NULL CHECK (reserve_price >= 0),
+    amount           INTEGER NOT NULL CHECK (amount >= 0),
+    discount         INTEGER NOT NULL CHECK (discount >= 0),
+    at_floor         INTEGER NOT NULL DEFAULT 0 CHECK (at_floor IN (0, 1)),
+    confirmed        INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+    confirmed_amount INTEGER,
+    confirmed_at     REAL,
+    position         INTEGER NOT NULL,
+    UNIQUE (quote_no, print_no)
+);
+
+CREATE INDEX IF NOT EXISTS idx_quote_items_quote ON quote_items(quote_no, position);
+
+-- 收款单：全数确认后开具；items_json 固化开单时的逐幅金额快照。
+CREATE TABLE IF NOT EXISTS receipts (
+    receipt_no  TEXT PRIMARY KEY,
+    quote_no    TEXT NOT NULL UNIQUE REFERENCES quotes(quote_no),
+    total_amount INTEGER NOT NULL CHECK (total_amount >= 0),
+    items_json  TEXT NOT NULL,
+    issued_at   REAL NOT NULL
+);
 """
 
 

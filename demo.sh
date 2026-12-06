@@ -4,6 +4,7 @@
 set -euo pipefail
 
 BASE="${1:-http://localhost:8000}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 say() { printf '\n== %s ==\n' "$1"; }
 
 say "1. 预置画作"
@@ -61,4 +62,8 @@ curl -s -X POST "$BASE/api/manifests" -H 'content-type: application/json' \
   | python3 -I -c 'import json,sys; print("新清单含新证:", [m["items"] for m in json.load(sys.stdin)["manifests"]])'
 echo "新证号：$NEW"
 
-say "完成。浏览器打开 $BASE/docs 可按接口逐条演示。"
+say "9. 合购报价完整流程（建单分摊 → 越界返回区间 → 确认 → 改价锁确认 → 收款单快照）"
+# 纯标准库 Python 脚本，内含断言；任一步骤不符合规则都会以非零码退出。
+python3 -I "$SCRIPT_DIR/demo_quotes.py" "$BASE"
+
+say "完成。浏览器打开 $BASE/docs 可按接口逐条演示（含「合购报价」分组）。"

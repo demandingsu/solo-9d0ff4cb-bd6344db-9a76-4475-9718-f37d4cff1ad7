@@ -1,7 +1,10 @@
 .venv/
+.tooling/
+.pytest_cache/
 .git/
 tests
 demo.sh
+demo_quotes.py
 *.md
 __pycache__
 *.pyc
